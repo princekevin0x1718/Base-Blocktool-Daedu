@@ -1,8 +1,9 @@
 import { parseUnits } from "viem"
 
 export const RPC_URL =
-  "https://base-rpc.publicnode.com"
-// "https://base-mainnet.g.alchemy.com/v2/TAtPyDSsZdSxTvPHqRNik"
+"https://base-mainnet.g.alchemy.com/v2/l2NSZN5a6nQP9q4aMSITN"
+//  "https://base-rpc.publicnode.com"
+
 
 export const BALANCE_THRES = parseUnits("0.1", 9)
 

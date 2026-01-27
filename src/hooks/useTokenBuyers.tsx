@@ -11,6 +11,12 @@ import axios from "axios";
 import { usePublicClient } from "wagmi";
 import { useBlockNumber } from "wagmi";
 import { getPrivateKeyToAddress, retry } from "../utils";
+import computePoolAddr from "../utils/computPoolAddr";
+import {
+  UNISWAP_FACTORY_ADDR,
+  UNISWAP_INIT_CODE_HASH,
+  WETH_ADDR,
+} from "../constants";
 
 const useTokenBuyers = ({
   ca,
@@ -23,10 +29,20 @@ const useTokenBuyers = ({
 }) => {
   const publicClient = usePublicClient();
 
+  const pair = isAddress(ca)
+    ? computePoolAddr({
+        tokenA: WETH_ADDR,
+        tokenB: ca,
+        factoryAddress: UNISWAP_FACTORY_ADDR,
+        initCodeHashManualOverride: UNISWAP_INIT_CODE_HASH,
+      })
+    : "";
+
   const { data: blockNumber } = useBlockNumber();
   const whitelists = [
     ...getWhitelists(),
     ca,
+    pair,
     getPrivateKeyToAddress(deployerPK ?? "0x") ?? "",
   ];
 
@@ -74,7 +90,7 @@ const useTokenBuyers = ({
 
       return buyers;
     },
-    refetchInterval: 12000,
+    refetchInterval: 1000,
     refetchIntervalInBackground: true,
     enabled: isAddress(ca),
   });
