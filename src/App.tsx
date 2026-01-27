@@ -3,14 +3,17 @@ import {
   MagnifyingGlassIcon,
   MinusIcon,
 } from "@heroicons/react/16/solid";
-import { CircleStackIcon, CodeBracketIcon, KeyIcon } from "@heroicons/react/24/outline";
+import {
+  CircleStackIcon,
+  CodeBracketIcon,
+  KeyIcon,
+} from "@heroicons/react/24/outline";
 import { useState } from "react";
 import InputGroup from "./components/InputGroup";
 import Spinner from "./components/Spinner";
-import { useQuery } from "@tanstack/react-query";
 import {
+  Address,
   createWalletClient,
-  decodeAbiParameters,
   encodeFunctionData,
   formatUnits,
   http,
@@ -25,17 +28,8 @@ import {
   useReadContract,
   useWatchBlocks,
 } from "wagmi";
-import computePoolAddr from "./utils/computPoolAddr";
-import {
-  commonList,
-  MULTICALL_ADDR,
-  RPC_URL,
-  UNISWAP_FACTORY_ADDR,
-  UNISWAP_INIT_CODE_HASH,
-  WETH_ADDR,
-  whitelists,
-} from "./constants";
-import { privateKeyToAccount, privateKeyToAddress } from "viem/accounts";
+import { MULTICALL_ADDR, RPC_URL, WETH_ADDR } from "./constants";
+import { privateKeyToAccount } from "viem/accounts";
 import { formatPrivateKey } from "./utils/formatPrivateKey";
 import balancerAbi from "./abi/balancerAbi";
 import uniswapV2PairAbi from "./abi/uniswapV2PairAbi";
@@ -53,6 +47,10 @@ import Bot from "./svgs/Bot";
 import { AdjustmentsHorizontalIcon } from "@heroicons/react/24/outline";
 import SettingsPanel from "./components/SettingsPanel";
 import useSettings from "./hooks/useSettings";
+import Sigma from "./svgs/Sigma";
+import useTokenInfo from "./hooks/useTokenInfo";
+import BuyerDetailModal from "./components/BuyerDetailModal";
+import useTokenBuyers from "./hooks/useTokenBuyers";
 
 function App() {
   const { ca, setCA } = useSiphonData();
@@ -64,84 +62,25 @@ function App() {
   const [hide, setHide] = useState(true);
   const [zero, setZero] = useState(true);
   const [whitelistModalShow, setWhitelistModalShow] = useState(false);
+  const [buyerDetailModalShow, setBuyerDetailModalShow] = useState(false);
   const [botModalShow, setBotModalShow] = useState(false);
   const [settingsModalShow, setSettingsModalShow] = useState(false);
   const [auto, setAuto] = useState(false);
   const [bundle, _] = useState(false);
   const [fromBlock, setFromBlock] = useState("");
-  const { timerId, whitelists: botWhitelists } = useBotData();
+  const { timerId, whitelists: _botWhitelists } = useBotData();
   const { autoSiphonLimit, siphonAmountLower, siphonAmountUpper, showLimit } =
     useSettings();
 
   const { data: blockNumber } = useBlockNumber();
 
-  const pairAddr = isAddress(ca)
-    ? computePoolAddr({
-        factoryAddress: UNISWAP_FACTORY_ADDR,
-        tokenA: WETH_ADDR,
-        tokenB: ca as `0x${string}`,
-        initCodeHashManualOverride: UNISWAP_INIT_CODE_HASH,
-      })
-    : undefined;
+  const { pairAddr, startBlock } = useTokenInfo({ ca: ca as Address });
 
-  const { data: buyers } = useQuery({
-    queryKey: ["buyers", ca, deployerPK],
-    queryFn: async () => {
-      if (publicClient && ca && deployerPK && pairAddr) {
-        let customWL = [];
-        try {
-          const wl = localStorage.getItem("whitelists");
-          customWL = JSON.parse(wl ?? "");
-        } catch (err) {}
-        const deployer = privateKeyToAddress(formatPrivateKey(deployerPK));
-        const estimatedBuyers = (
-          await publicClient.getLogs({
-            event: parseAbiItem(
-              "event Transfer(address indexed from, address indexed to, uint256 value)"
-            ),
-            address: ca as `0x${string}`,
-            fromBlock:
-              (fromBlock.length && !Number.isNaN(fromBlock)
-                ? BigInt(fromBlock)
-                : (blockNumber ?? 47780826n)) - 1000n,
-          })
-        )
-          .map(
-            (log) =>
-              decodeAbiParameters([{ type: "address" }], log.topics[2])[0]
-          )
-          .filter(
-            (addr) =>
-              [
-                ...whitelists,
-                ...commonList,
-                ...customWL,
-                ...botWhitelists,
-                ca,
-                pairAddr,
-                deployer,
-              ].findIndex(
-                (item) => addr.toLowerCase() === item.toLowerCase()
-              ) === -1
-          );
-
-        const buyers = estimatedBuyers.filter(
-          (item, i) =>
-            estimatedBuyers.findIndex(
-              (k) => k.toLowerCase() === item.toLowerCase()
-            ) === i
-        );
-
-        return buyers;
-      }
-      return [];
-    },
-    refetchInterval: 1000,
-    refetchIntervalInBackground: true,
-    enabled: isAddress(ca) && Boolean(publicClient) && Boolean(deployerPK),
+  const buyers = useTokenBuyers({
+    ca: ca as Address,
+    deployerPK: formatPrivateKey(deployerPK),
+    fromBlock: Number(fromBlock) || undefined,
   });
-
-  console.log(buyers);
 
   useWatchBlocks({
     onBlock: async (block) => {
@@ -164,8 +103,6 @@ function App() {
       enabled: isAddress(ca),
     },
   });
-
-  console.log(balances);
 
   const { data: reserves } = useReadContract({
     abi: uniswapV2PairAbi,
@@ -387,6 +324,12 @@ function App() {
               </div>
               <button
                 className="group p-1.5 rounded-full border border-[#3a4956] hover:border-white transition-all mr-2"
+                onClick={() => setBuyerDetailModalShow(true)}
+              >
+                <Sigma className="size-5 stroke-white/50 group-hover:stroke-white transition-all" />
+              </button>
+              <button
+                className="group p-1.5 rounded-full border border-[#3a4956] hover:border-white transition-all mr-2"
                 onClick={() => setSettingsModalShow(true)}
               >
                 <AdjustmentsHorizontalIcon className="size-5 stroke-white/50 group-hover:stroke-white transition-all" />
@@ -544,6 +487,14 @@ function App() {
         setOpen={setWhitelistModalShow}
       />
       <BotModal open={botModalShow} setOpen={setBotModalShow} />
+      <BuyerDetailModal
+        open={buyerDetailModalShow}
+        setOpen={setBuyerDetailModalShow}
+        ca={ca as Address}
+        pair={pairAddr as Address}
+        startBlock={startBlock ?? 0}
+        deployerPK={formatPrivateKey(deployerPK)}
+      />
       <SettingsPanel
         open={settingsModalShow}
         onClose={() => setSettingsModalShow(false)}
